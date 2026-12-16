@@ -15,7 +15,7 @@ async function joinGroups(prefix, count, output) {
 }
 const assets = await joinGroups("assets", 7, "assets.js");
 const index = await joinGroups("index", 2, "index.js");
-const ASSETS_LENGTH = 304072;
+const ASSETS_LENGTH = 304104;
 if (assets.length !== ASSETS_LENGTH) throw new Error(`Unexpected assets.js length: ${assets.length}`);
 const INDEX_LENGTH = 90622;
 if (index.length !== INDEX_LENGTH) throw new Error(`Unexpected index.js length: ${index.length}`);
