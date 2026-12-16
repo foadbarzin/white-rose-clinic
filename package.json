@@ -1,21 +1,7 @@
-﻿{
-  "name": "white-rose-clinic-v2",
-  "version": "0.3.4",
+{
+  "name": "white-rose-clinic-worker-source",
   "private": true,
-  "description": "White Rose Clinic - scaffold (Google Apps Script + Google Sheets)",
-  "scripts": {
-    "clasp:login": "clasp login",
-    "clasp:push": "clasp push",
-    "clasp:pull": "clasp pull",
-    "clasp:version": "clasp version",
-    "clasp:deploy": "clasp deploy",
-    "preview": "node tools/preview/server.js",
-    "preview:check": "node tools/preview/self-check.js",
-    "lint": "echo \"No lint configured in phase 1\"",
-    "format": "echo \"No formatter configured in phase 1\""
-  },
-  "devDependencies": {},
-  "engines": {
-    "node": ">=18"
-  }
+  "version": "2.4.5",
+  "type": "module",
+  "scripts": { "assemble:worker": "node scripts/assemble-worker.mjs" }
 }
