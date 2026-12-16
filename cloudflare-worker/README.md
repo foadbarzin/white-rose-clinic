@@ -5,18 +5,19 @@
 **Live:** https://white-rose-clinic.foadbarzin.workers.dev  
 **Branch:** main
 
-The exact deployed source is stored losslessly as numbered UTF-8 fragments because the GitHub connector cannot upload the large UI source in one request.
+The exact deployed source is committed in this repository as:
+- `cloudflare-worker/index.js` — 84,956 characters
+- `cloudflare-worker/assets.js` — 303,005 characters
 
-- source-parts/assets-001.txt … assets-026.txt → assets.js
-- source-parts/index-001.txt … index-008.txt → index.js
+The large source files are also preserved as sequential UTF-8 groups under `cloudflare-worker/source-groups/` so the source can be reconstructed and audited without loss.
 
-Run `npm run assemble:worker` to reconstruct both files in build/worker. The assembly script verifies the Worker version and UI version label.
+Run `npm run assemble:worker` to reconstruct both files under `build/worker/`. The script verifies exact expected lengths, Worker version and UI version label. GitHub Actions runs this check on every push to main and on pull requests.
 
 ## Mandatory Git process
-1. Check and pull latest main before editing.
-2. Keep source, CHANGELOG and docs in the same commit series.
-3. After successful Cloudflare deployment, commit the exact deployed source to main.
-4. Verify GitHub assembled version equals the live Worker version.
+1. Check and pull latest `main` before editing.
+2. Keep source, CHANGELOG and docs in the same change.
+3. After successful Cloudflare deployment, commit the exact deployed source to `main`.
+4. Verify GitHub source and deployed Worker version match.
 5. Never commit D1 exports, customer backups, passwords, API keys, Telegram tokens or secrets.
 
 A deployment is not fully recorded until its exact source and release notes are committed.
