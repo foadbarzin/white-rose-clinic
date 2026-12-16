@@ -1,5 +1,13 @@
 # Appointment Request Panel — Changelog
 
+## 1.0.4 — 2026-12-16
+- Fixed a JavaScript initialization error caused by the notes counter targeting a missing element ID; this error previously stopped the calendar and service/doctor option loader from running.
+- Added the missing notes element ID so the Jalali calendar, service list, doctor list, and character counter initialize normally.
+- Improved mobile and desktop layout sizing, card width, form spacing, touch target sizes, calendar sizing, and field readability.
+- Kept the existing public options/request APIs, clinic logo, D1 schema, and all stored records unchanged.
+
+# Appointment Request Panel — Changelog
+
 ## 1.0.3 — 2026-12-16
 - Fixed the mobile layout so the public request page and form use the full available viewport width instead of a narrow right-side column.
 - Forced the page wrapper and form card to remain block-level, full-width and shrink-safe across mobile browsers.
