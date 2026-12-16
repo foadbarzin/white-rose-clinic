@@ -1,5 +1,13 @@
 # Appointment Request Panel — Changelog
 
+## 1.0.1 — 2026-12-16
+- Moved the independent panel version badge into the visible page header.
+- Reorganized the form into three clearly numbered sections: visitor details, requested service and time, and additional notes.
+- Improved desktop layout with a wider centered content area and balanced two-column fields.
+- Kept a single-column mobile layout with clearer spacing and section hierarchy.
+- Removed the low-visibility footer-only version label.
+- Preserved the original clinic logo, Persian calendar, request API, and existing database schema.
+
 ## 1.0.0 — 2026-12-16
 - Refined the public appointment request page with clearer submission guidance and an explicit notice that requests are not confirmed bookings.
 - Improved mobile spacing and kept the primary submit action accessible while scrolling.
