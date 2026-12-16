@@ -1,5 +1,12 @@
 # Appointment Request Panel — Changelog
 
+## 1.0.3 — 2026-12-16
+- Fixed the mobile layout so the public request page and form use the full available viewport width instead of a narrow right-side column.
+- Forced the page wrapper and form card to remain block-level, full-width and shrink-safe across mobile browsers.
+- Kept the form single-column on phones and hardened the Jalali date and time fields against horizontal overflow.
+- Preserved the clinic logo, form fields, request API, database schema, and all existing records.
+
+
 ## 1.0.2 — 2026-12-16
 - Added a visible copyright footer: © 2026 White Rose Clinic.
 - Added “توسعه‌یافته توسط FoBa” with a link to the official FoBa Telegram profile.
