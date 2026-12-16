@@ -1,0 +1,20 @@
+name: Verify Worker source snapshot
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  assemble-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Assemble deployed Worker source
+        run: npm run assemble:worker
+      - name: Verify source version
+        run: |
+          grep -F 'APP_VERSION="2.4.5"' build/worker/index.js
+          grep -F 'نسخه فعال</span><strong>۲.۴.۵</strong>' build/worker/assets.js
