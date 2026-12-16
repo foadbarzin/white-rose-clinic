@@ -147,18 +147,47 @@ async function adminBackup(env,u){
  return new Response(JSON.stringify({ok:true,backup:{application:"White Rose Clinic",version:APP_VERSION,format:"white-rose-d1-json-v1",created_at:created,database:"white-rose-clinic-db",table_count:tables.length,row_count:rowCount,tables}}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","content-disposition":"attachment; filename=white-rose-clinic-backup.json"}});
 }
 async function adminData(req,env,u){
+ if(u.role!=="admin")return fail("فقط مدیر سیستم مجاز به مدیریت و حذف اطلاعات است.",403);
  if(req.method!=="POST")return fail("روش درخواست پشتیبانی نمی‌شود",405);
  const b=await bodyOf(req);const allowedTables={customers:"clinic_customers",services:"clinic_services",doctors:"clinic_providers",operators:"clinic_providers",users:"clinic_users",expenses:"clinic_expenses"};
- if(!allowedTables[b.entity]||!Array.isArray(b.ids)||!b.ids.length||b.ids.length>200||b.ids.some(x=>!textOk(x,80)))return fail("فهرست انتخاب‌شده نامعتبر است");
+ if(!allowedTables[b.entity])return fail("نوع اطلاعات نامعتبر است");
+ const table=allowedTables[b.entity],type=b.entity==="doctors"||b.entity==="operators"?"provider_type":null,kind=type?(b.entity==="doctors"?"doctor":"operator"):null;
+ if(b.action==="delete_selected"||b.action==="delete_all"){
+  let ids=[];
+  if(b.action==="delete_all"){
+   const rows=await env.DB.prepare("SELECT id FROM "+table+(type?" WHERE "+type+"=?":"")).bind(...(type?[kind]:[])).all();ids=(rows.results||[]).map(x=>x.id);
+  }else{
+   if(!Array.isArray(b.ids)||!b.ids.length||b.ids.length>200||b.ids.some(x=>!textOk(x,80)))return fail("فهرست انتخاب‌شده نامعتبر است");
+   ids=[...new Set(b.ids)];
+  }
+  if(b.entity==="users")ids=ids.filter(id=>id!==u.id);
+  if(!ids.length)return fail("مورد قابل حذفی پیدا نشد؛ حساب مدیر واردشده حذف نمی‌شود.");
+  if(ids.length>5000)return fail("تعداد رکوردها بیش از حد مجاز است؛ حذف را در چند مرحله انجام دهید.");
+  const listed=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'clinic_%'").all(),refs=[];
+  for(const item of listed.results||[]){
+   const child=String(item.name||"");if(!/^clinic_[A-Za-z0-9_]+$/.test(child))continue;
+   const fk=await env.DB.prepare("PRAGMA foreign_key_list('"+child+"')").all();
+   for(const rel of fk.results||[]){
+    if(rel.table!==table||["SET NULL","CASCADE"].includes(String(rel.on_delete||"").toUpperCase()))continue;
+    for(const id of ids){const found=await env.DB.prepare("SELECT 1 AS used FROM "+child+" WHERE "+rel.from+"=? LIMIT 1").bind(id).first();if(found){refs.push({child,id});break}}
+   }
+   if(refs.length)break;
+  }
+  if(refs.length)return fail("حذف انجام نشد؛ بخشی از این اطلاعات در سوابق دیگر استفاده شده است. برای حفظ سوابق مالی و نوبت‌ها، ابتدا از غیرفعال‌سازی استفاده کنید.",409);
+  let count=0;
+  for(const id of ids){const q="DELETE FROM "+table+" WHERE id=?"+(type?" AND "+type+"=?":"");const result=type?await env.DB.prepare(q).bind(id,kind).run():await env.DB.prepare(q).bind(id).run();count+=result.meta?.changes||0}
+  await audit(env,u,b.action==="delete_all"?"data.bulk_deleted_all":"data.bulk_deleted_selected",b.entity,null,{count});
+  return j({ok:true,data:{count},message:count+" رکورد حذف شد."});
+ }
+ if(!Array.isArray(b.ids)||!b.ids.length||b.ids.length>200||b.ids.some(x=>!textOk(x,80)))return fail("فهرست انتخاب‌شده نامعتبر است");
  if(b.entity==="users"&&b.ids.includes(u.id))return fail("امکان غیرفعال‌سازی حساب مدیر واردشده وجود ندارد");
- const table=allowedTables[b.entity],type=b.entity==="doctors"||b.entity==="operators"?"provider_type":null;
  let count=0;
  for(const id of [...new Set(b.ids)]){
-  let q=type?"UPDATE "+table+" SET is_active=0 WHERE id=? AND "+type+"=?":"UPDATE "+table+" SET is_active=0 WHERE id=?";
-  const r=type?await env.DB.prepare(q).bind(id,b.entity==="doctors"?"doctor":"operator").run():await env.DB.prepare(q).bind(id).run();
+  const q=type?"UPDATE "+table+" SET is_active=0 WHERE id=? AND "+type+"=?":"UPDATE "+table+" SET is_active=0 WHERE id=?";
+  const r=type?await env.DB.prepare(q).bind(id,kind).run():await env.DB.prepare(q).bind(id).run();
   count+=r.meta?.changes||0;
  }
- await audit(env,u,"data.bulk_deactivated",b.entity,null,{ids:b.ids,count});return j({ok:true,data:{count},message:count+" مورد غیرفعال شد؛ سوابق مالی حذف نشد."})
+ await audit(env,u,"data.bulk_deactivated",b.entity,null,{count});return j({ok:true,data:{count},message:count+" مورد غیرفعال شد؛ سوابق مالی حذف نشد."})
 }
 async function invoiceDetail(req,env){const id=new URL(req.url).pathname.split("/").pop();if(!textOk(id,80))return fail("شناسه فاکتور نامعتبر است");const head=await env.DB.prepare("SELECT i.*,c.first_name||' '||c.last_name customer_name,c.phone FROM clinic_invoices i JOIN clinic_customers c ON c.id=i.customer_id WHERE i.id=?").bind(id).first();if(!head)return fail("فاکتور پیدا نشد",404);const items=await env.DB.prepare("SELECT line_no,service_name_snapshot,doctor_name_snapshot,operator_name_snapshot,quantity,unit_price_rial,row_discount_rial,invoice_discount_share_rial,net_rial,doctor_commission_rial,operator_commission_rial FROM clinic_invoice_items WHERE invoice_id=? ORDER BY line_no").bind(id).all();return j({ok:true,data:{...head,items:items.results||[]}})}
 
