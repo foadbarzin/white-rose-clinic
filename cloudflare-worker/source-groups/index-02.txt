@@ -1,4 +1,7 @@
-","telegram",null,{message_id:sent.message_id,recipient:chat});return j({ok:true,message:"پیام آزمایشی با موفقیت به مقصد تنظیم‌شده ارسال شد."})
+OKEN تنظیم نشده است",503);
+ const chat=(await env.DB.prepare("SELECT value FROM clinic_settings WHERE key='telegram_chat_id'").first())?.value;if(!chat)return fail("Chat ID مدیر ثبت نشده است؛ مدیر باید ابتدا ربات را Start کند.",409);
+ try{const info=await telegramApi(env,"getChat",{chat_id:chat});
+ const sent=await telegramApi(env,"sendMessage",{chat_id:chat,text:"🌹 پیام آزمایشی کلینیک رز سفید\nاتصال ربات و ارسال پیام آزمایشی تأیید شد."});await audit(env,u,"telegram.test_message_sent","telegram",null,{message_id:sent.message_id,recipient:chat});return j({ok:true,message:"پیام آزمایشی با موفقیت به مقصد تنظیم‌شده ارسال شد."})
  }catch(e){return fail("ارسال پیام آزمایشی ناموفق بود: "+String(e.message||e).slice(0,200),502)}
 }
 async function telegramWebhook(req,env){
