@@ -16,7 +16,8 @@ async function joinGroups(prefix, count, output) {
 const assets = await joinGroups("assets", 7, "assets.js");
 const index = await joinGroups("index", 2, "index.js");
 if (assets.length !== 303005) throw new Error(`Unexpected assets.js length: ${assets.length}`);
-if (index.length !== 84956) throw new Error(`Unexpected index.js length: ${index.length}`);
+if (index.length !== 86276) throw new Error(`Unexpected index.js length: ${index.length}`);
 if (!index.includes('APP_VERSION="2.4.5"')) throw new Error("Worker version mismatch");
 if (!assets.includes("نسخه فعال</span><strong>۲.۴.۵</strong>")) throw new Error("UI version label mismatch");
-console.log("Verified Worker source 2.4.5", { indexBytes: Buffer.byteLength(index), assetsBytes: Buffer.byteLength(assets) });
+if (!index.includes("نسخه ۱.۰.۰")) throw new Error("Appointment panel version mismatch");
+console.log("Verified Worker source 2.4.5 + appointment panel 1.0.0", { indexBytes: Buffer.byteLength(index), assetsBytes: Buffer.byteLength(assets) });
