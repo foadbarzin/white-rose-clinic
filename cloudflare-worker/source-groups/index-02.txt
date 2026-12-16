@@ -1,4 +1,14 @@
-M clinic_audit_log WHERE action NOT IN ('auth.login','auth.logout') ORDER BY created_at DESC LIMIT 1").first();
+.id||!message?.from)return j({ok:true});
+ if(message.chat.type!=="private"||String(message.chat.id)!==String(message.from.id))return j({ok:true});
+ const textValue=String(message.text||"").trim();
+ if(/^\/(?:start|id)(?:@\w+)?(?:\s|$)/i.test(textValue)){
+  const chatId=String(message.chat.id);
+  await telegramApi(env,"sendMessage",{chat_id:chatId,text:"🌹 کلینیک رز سفید\nشناسه عددی تلگرام شما (Chat ID):\n"+chatId+"\n\nاین عدد را برای مدیر سامانه بفرستید تا در تنظیمات گیرنده فاکتورها ثبت کند.\nبرای دریافت فاکتور، ربات باید در همین حساب Start شده باشد."});
+ }
+ return j({ok:true});
+}
+async function telegramActivityReport(env){
+ const latest=await env.DB.prepare("SELECT action,entity_type,created_at FROM clinic_audit_log WHERE action NOT IN ('auth.login','auth.logout') ORDER BY created_at DESC LIMIT 1").first();
  const last=latest?.created_at||null;
  const count=async(table,col="created_at")=>{const q="SELECT COUNT(*) n FROM "+table+(last?" WHERE "+col+">?":"");return (await (last?env.DB.prepare(q).bind(last):env.DB.prepare(q)).first())?.n||0};
  const [customers,services,invoices,payments,expenses,appointments]=await Promise.all([count("clinic_customers"),count("clinic_services"),count("clinic_invoices"),count("clinic_payments"),count("clinic_expenses"),count("clinic_appointments")]);
