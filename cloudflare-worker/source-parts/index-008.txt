@@ -1,0 +1,7 @@
+(url.pathname==="/api/appointments"||url.pathname==="/api/appointments/status")return await appointments(req,env,u);
+if(url.pathname==="/api/payments"||/^\/api\/payments\/[^/]+\/status$/.test(url.pathname))return await payments(req,env,u);
+if(url.pathname==="/api/dashboard"&&req.method==="GET")return await dashboard(url,env);
+if(url.pathname==="/api/admin/commissions/doctors")return await reportCommission(url,env,"doctor");
+if(url.pathname==="/api/admin/commissions/operators")return await reportCommission(url,env,"operator");
+return fail("مسیر پیدا نشد",404)
+}catch(e){console.error("Clinic API error",url.pathname,e);const message=String(e?.message||e);if(message==="ساختار JSON معتبر نیست"||message==="بدنه نامعتبر است")return fail(message,400);if(message==="درخواست بیش از حد بزرگ است")return fail(message,413);return fail(url.pathname.startsWith("/api/admin/telegram/")?"خطای تلگرام/سرور: "+message.slice(0,220):"خطای داخلی سرور رخ داد",500)}}};
