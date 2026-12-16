@@ -1,4 +1,11 @@
-.id||!message?.from)return j({ok:true});
+","telegram",null,{message_id:sent.message_id,recipient:chat});return j({ok:true,message:"پیام آزمایشی با موفقیت به مقصد تنظیم‌شده ارسال شد."})
+ }catch(e){return fail("ارسال پیام آزمایشی ناموفق بود: "+String(e.message||e).slice(0,200),502)}
+}
+async function telegramWebhook(req,env){
+ const secret=(await env.DB.prepare("SELECT value FROM clinic_settings WHERE key='telegram_webhook_secret'").first())?.value;
+ if(!secret||req.headers.get("x-telegram-bot-api-secret-token")!==secret)return fail("درخواست وب‌هوک نامعتبر است",403);
+ const update=await req.json().catch(()=>null),message=update?.message;
+ if(!message?.chat?.id||!message?.from)return j({ok:true});
  if(message.chat.type!=="private"||String(message.chat.id)!==String(message.from.id))return j({ok:true});
  const textValue=String(message.text||"").trim();
  if(/^\/(?:start|id)(?:@\w+)?(?:\s|$)/i.test(textValue)){

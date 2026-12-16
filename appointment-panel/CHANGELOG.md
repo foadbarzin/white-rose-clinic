@@ -1,5 +1,12 @@
 # Appointment Request Panel — Changelog
 
+## 1.0.5 — 2026-12-16
+- Corrected the oversized iOS Safari time input by explicitly constraining its width, min/max width, box sizing, height, padding and native WebKit time-control layout.
+- Kept the time picker functional while matching its dimensions to the other form fields.
+- No API, D1 schema, or stored data changes.
+
+# Appointment Request Panel — Changelog
+
 ## 1.0.4 — 2026-12-16
 - Fixed a JavaScript initialization error caused by the notes counter targeting a missing element ID; this error previously stopped the calendar and service/doctor option loader from running.
 - Added the missing notes element ID so the Jalali calendar, service list, doctor list, and character counter initialize normally.
