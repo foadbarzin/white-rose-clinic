@@ -5,8 +5,8 @@
 **Live:** https://white-rose-clinic.foadbarzin.workers.dev  
 **Branch:** main
 
-The exact deployed source is committed in this repository as:
-- `cloudflare-worker/index.js` — 84,956 characters
+The production snapshot remains 2.4.5 on main. This feature branch contains the next appointment-panel UI revision; it is not deployed yet. The Worker source is committed here as:
+- `cloudflare-worker/index.js` — 86,276 characters
 - `cloudflare-worker/assets.js` — 303,005 characters
 
 The large source files are also preserved as sequential UTF-8 groups under `cloudflare-worker/source-groups/` so the source can be reconstructed and audited without loss.
