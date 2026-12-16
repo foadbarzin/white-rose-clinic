@@ -1,5 +1,10 @@
 # White Rose Clinic — Changelog
 
+## 2.4.7 — 2026-12-16
+- Added selected-record deletion and delete-all for the selected data category, with foreign-key dependency checks to protect appointments and financial history.
+- Clarified the former “Data Management” area as administrative tools and explained its deactivation/deletion actions.
+- Fixed background ambience playback by resuming Web Audio after the user's gesture, improving iOS/browser compatibility and volume control.
+
 ## 2.4.6 — 2026-12-16
 - Added a live upcoming-appointments section to the first dashboard page, including upcoming and today's counts, next appointment time, and the next eight reservations with customer, service, doctor, Jalali date, time and status.
 - Added direct navigation to the full appointments panel and a dedicated refresh action.
