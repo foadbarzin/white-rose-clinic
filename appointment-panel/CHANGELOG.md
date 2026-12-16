@@ -1,5 +1,13 @@
 # Appointment Request Panel — Changelog
 
+## 1.0.6 — 2026-12-16
+- Fixed horizontal page overflow on mobile Safari that allowed the public appointment page to pan sideways and pushed the form partly off-screen.
+- Applied viewport-width and min-width constraints to the document, layout containers, form controls and media; clipped horizontal overflow at the document root.
+- Preserved vertical scrolling and normal interaction with form controls and the Jalali date picker.
+- No API, D1 schema, or stored data changes.
+
+# Appointment Request Panel — Changelog
+
 ## 1.0.5 — 2026-12-16
 - Corrected the oversized iOS Safari time input by explicitly constraining its width, min/max width, box sizing, height, padding and native WebKit time-control layout.
 - Kept the time picker functional while matching its dimensions to the other form fields.
