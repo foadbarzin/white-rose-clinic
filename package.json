@@ -1,7 +1,7 @@
 {
   "name": "white-rose-clinic-worker-source",
   "private": true,
-  "version": "2.4.5",
+  "version": "2.4.7",
   "type": "module",
   "scripts": { "assemble:worker": "node scripts/assemble-worker.mjs" }
 }
