@@ -1,0 +1,63 @@
+onst r=await env.DB.prepare(sql).all();return r.results||[]};
+ const invoiceMismatches=await run("SELECT i.id,i.invoice_no,'مبالغ سربرگ با جمع ردیف‌ها برابر نیست' detail FROM clinic_invoices i LEFT JOIN (SELECT invoice_id,SUM(row_gross_rial) gross,SUM(row_discount_rial) row_discount,SUM(invoice_discount_share_rial) invoice_discount,SUM(net_rial) payable FROM clinic_invoice_items GROUP BY invoice_id) x ON x.invoice_id=i.id WHERE COALESCE(x.gross,0)!=i.gross_rial OR COALESCE(x.row_discount,0)!=i.row_discount_rial OR COALESCE(x.invoice_discount,0)!=i.invoice_discount_rial OR COALESCE(x.payable,0)!=i.payable_rial LIMIT 100");
+ const paymentOverages=await run("SELECT i.id,i.invoice_no,'جمع پرداخت‌های موفق از مبلغ فاکتور بیشتر است' detail FROM clinic_invoices i JOIN clinic_payments p ON p.invoice_id=i.id GROUP BY i.id HAVING SUM(CASE WHEN p.status='paid' THEN p.amount_rial ELSE 0 END)>i.payable_rial LIMIT 100");
+ const commissionMismatches=await run("SELECT i.id,i.invoice_no,'مبلغ کمیسیون با درصد ثبت‌شده مطابقت ندارد' detail FROM clinic_invoices i JOIN clinic_invoice_items x ON x.invoice_id=i.id WHERE x.doctor_commission_rial!=CAST((x.net_rial*x.doctor_commission_bp)/10000 AS INTEGER) OR x.operator_commission_rial!=CAST((x.net_rial*x.operator_commission_bp)/10000 AS INTEGER) LIMIT 100");
+ const missingItems=await run("SELECT i.id,i.invoice_no,'فاکتور فاقد ردیف خدمات است' detail FROM clinic_invoices i LEFT JOIN clinic_invoice_items x ON x.invoice_id=i.id WHERE x.id IS NULL LIMIT 100");
+ const balances=await run("SELECT i.id,i.invoice_no,MAX(i.payable_rial-COALESCE(p.paid,0),0) balance_rial,'مانده پرداخت فاکتور' detail FROM clinic_invoices i LEFT JOIN (SELECT invoice_id,SUM(amount_rial) paid FROM clinic_payments WHERE status='paid' GROUP BY invoice_id) p ON p.invoice_id=i.id WHERE COALESCE(p.paid,0)<i.payable_rial LIMIT 100");
+ const [ic,pc]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM clinic_invoices").first(),env.DB.prepare("SELECT COUNT(*) n FROM clinic_payments").first()]);
+ await audit(env,u,"finance.audit_run","database",null,{invoice_mismatches:invoiceMismatches.length,payment_overages:paymentOverages.length,commission_mismatches:commissionMismatches.length,missing_invoice_items:missingItems.length,unpaid_balances:balances.length});
+ const pack=(items)=>({count:items.length,items:items.map(x=>({id:x.id,invoice_no:x.invoice_no,detail:x.detail,amount_rial:x.balance_rial??null}))});
+ return j({ok:true,data:{checked_at:new Date().toISOString(),invoice_count:ic.n||0,payment_count:pc.n||0,checks:{invoice_mismatches:pack(invoiceMismatches),payment_overages:pack(paymentOverages),commission_mismatches:pack(commissionMismatches),missing_invoice_items:pack(missingItems),unpaid_balances:pack(balances)}}});
+}
+async function adminBackupValidate(req,env,u){if(u.role!=="admin")return fail("فقط مدیر سیستم مجاز به بررسی نسخه پشتیبان است.",403);if(req.method!=="POST")return fail("روش درخواست پشتیبانی نمی‌شود",405);const b=await bodyOf(req),backup=b.backup;if(!backup||backup.application!=="White Rose Clinic"||backup.format!=="white-rose-d1-json-v1"||!Array.isArray(backup.tables)||!backup.tables.length)return fail("ساختار فایل پشتیبان رز سفید معتبر نیست.",400);if(backup.tables.length>100||backup.row_count>200000)return fail("حجم یا تعداد جدول‌های فایل از حد مجاز بررسی بیشتر است.",413);const live=await env.DB.prepare("SELECT name,sql FROM sqlite_master WHERE type='table' AND name LIKE 'clinic_%' ORDER BY name").all();const liveMap=new Map((live.results||[]).map(x=>[x.name,x.sql]));const seen=new Set(),problems=[],summary=[];let rows=0;for(const t of backup.tables){if(!t||typeof t.name!=="string"||!/^clinic_[A-Za-z0-9_]+$/.test(t.name)||seen.has(t.name)||!Array.isArray(t.rows))return fail("ساختار جدول‌ها در فایل پشتیبان نامعتبر یا تکراری است.",400);seen.add(t.name);const schema=liveMap.get(t.name);if(!schema){problems.push({table:t.name,issue:"جدول در نسخه فعلی سامانه وجود ندارد"});continue}if(typeof t.schema!=="string"||t.schema.replace(/\s+/g," ").trim()!==schema.replace(/\s+/g," ").trim())problems.push({table:t.name,issue:"ساختار جدول با نسخه فعلی متفاوت است"});const cols=await env.DB.prepare("PRAGMA table_info("+t.name+")").all();const allowed=new Set((cols.results||[]).map(c=>c.name));let bad=0;for(const row of t.rows)if(!row||typeof row!=="object"||Array.isArray(row)||Object.keys(row).some(k=>!allowed.has(k)))bad++;if(bad)problems.push({table:t.name,issue:bad+" ردیف دارای ستون ناشناخته یا ساختار نامعتبر"});if(t.row_count!==t.rows.length)problems.push({table:t.name,issue:"تعداد ردیف اعلام‌شده با محتوای فایل برابر نیست"});rows+=t.rows.length;summary.push({name:t.name,row_count:t.rows.length})}for(const name of liveMap.keys())if(!seen.has(name))problems.push({table:name,issue:"این جدول در فایل پشتیبان وجود ندارد"});if(backup.table_count!==backup.tables.length||backup.row_count!==rows)problems.push({table:"فایل",issue:"جمع تعداد جدول‌ها یا ردیف‌ها با مشخصات فایل برابر نیست"});const compatible=problems.length===0;await audit(env,u,"backup.validated","database",null,{compatible,table_count:backup.tables.length,row_count:rows,problem_count:problems.length});return j({ok:true,data:{compatible,backup_created_at:backup.created_at||null,backup_version:backup.version||null,table_count:backup.tables.length,row_count:rows,problems,summary},message:compatible?"فایل پشتیبان از نظر ساختار با نسخه فعلی سامانه سازگار است. هنوز هیچ اطلاعاتی بازیابی یا تغییر داده نشده است.":"فایل بررسی شد، اما برای بازیابی ایمن با نسخه فعلی سازگار نیست. هیچ اطلاعاتی تغییر نکرده است."})}
+async function adminBackup(env,u){
+ if(u.role!=="admin")return fail("فقط مدیر سیستم مجاز به تهیه نسخه پشتیبان است.",403);
+ const listed=await env.DB.prepare("SELECT name,sql FROM sqlite_master WHERE type='table' AND name LIKE 'clinic_%' ORDER BY name").all();
+ const tables=[];let rowCount=0;
+ for(const item of (listed.results||[])){
+  const name=String(item.name||"");if(!/^[A-Za-z0-9_]+$/.test(name))continue;
+  const result=await env.DB.prepare("SELECT * FROM "+name).all();const rows=result.results||[];rowCount+=rows.length;tables.push({name,schema:item.sql||null,row_count:rows.length,rows});
+ }
+ const created=new Date().toISOString();await audit(env,u,"backup.created","database",null,{table_count:tables.length,row_count:rowCount,format:"json"});
+ return new Response(JSON.stringify({ok:true,backup:{application:"White Rose Clinic",version:APP_VERSION,format:"white-rose-d1-json-v1",created_at:created,database:"white-rose-clinic-db",table_count:tables.length,row_count:rowCount,tables}}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","content-disposition":"attachment; filename=white-rose-clinic-backup.json"}});
+}
+async function adminData(req,env,u){
+ if(req.method!=="POST")return fail("روش درخواست پشتیبانی نمی‌شود",405);
+ const b=await bodyOf(req);const allowedTables={customers:"clinic_customers",services:"clinic_services",doctors:"clinic_providers",operators:"clinic_providers",users:"clinic_users",expenses:"clinic_expenses"};
+ if(!allowedTables[b.entity]||!Array.isArray(b.ids)||!b.ids.length||b.ids.length>200||b.ids.some(x=>!textOk(x,80)))return fail("فهرست انتخاب‌شده نامعتبر است");
+ if(b.entity==="users"&&b.ids.includes(u.id))return fail("امکان غیرفعال‌سازی حساب مدیر واردشده وجود ندارد");
+ const table=allowedTables[b.entity],type=b.entity==="doctors"||b.entity==="operators"?"provider_type":null;
+ let count=0;
+ for(const id of [...new Set(b.ids)]){
+  let q=type?"UPDATE "+table+" SET is_active=0 WHERE id=? AND "+type+"=?":"UPDATE "+table+" SET is_active=0 WHERE id=?";
+  const r=type?await env.DB.prepare(q).bind(id,b.entity==="doctors"?"doctor":"operator").run():await env.DB.prepare(q).bind(id).run();
+  count+=r.meta?.changes||0;
+ }
+ await audit(env,u,"data.bulk_deactivated",b.entity,null,{ids:b.ids,count});return j({ok:true,data:{count},message:count+" مورد غیرفعال شد؛ سوابق مالی حذف نشد."})
+}
+async function invoiceDetail(req,env){const id=new URL(req.url).pathname.split("/").pop();if(!textOk(id,80))return fail("شناسه فاکتور نامعتبر است");const head=await env.DB.prepare("SELECT i.*,c.first_name||' '||c.last_name customer_name,c.phone FROM clinic_invoices i JOIN clinic_customers c ON c.id=i.customer_id WHERE i.id=?").bind(id).first();if(!head)return fail("فاکتور پیدا نشد",404);const items=await env.DB.prepare("SELECT line_no,service_name_snapshot,doctor_name_snapshot,operator_name_snapshot,quantity,unit_price_rial,row_discount_rial,invoice_discount_share_rial,net_rial,doctor_commission_rial,operator_commission_rial FROM clinic_invoice_items WHERE invoice_id=? ORDER BY line_no").bind(id).all();return j({ok:true,data:{...head,items:items.results||[]}})}
+
+async function appointments(req,env,u){
+ if(req.method==="GET"){
+  const from=new URL(req.url).searchParams.get("from"),to=new URL(req.url).searchParams.get("to"),status=new URL(req.url).searchParams.get("status");
+  if(from&&!/^\d{4}-\d{2}-\d{2}$/.test(from)||to&&!/^\d{4}-\d{2}-\d{2}$/.test(to))return fail("بازه تاریخ نامعتبر است");
+  const rows=await env.DB.prepare("SELECT a.*,c.first_name||' '||c.last_name customer_name,s.name service_name,dp.first_name||' '||dp.last_name doctor_name,op.first_name||' '||op.last_name operator_name,r.name room_name FROM clinic_appointments a JOIN clinic_customers c ON c.id=a.customer_id JOIN clinic_services s ON s.id=a.service_id LEFT JOIN clinic_providers dp ON dp.id=a.doctor_id LEFT JOIN clinic_providers op ON op.id=a.operator_id LEFT JOIN clinic_rooms r ON r.id=a.room_id WHERE (? IS NULL OR substr(a.starts_at,1,10)>=?) AND (? IS NULL OR substr(a.starts_at,1,10)<=?) AND (? IS NULL OR a.status=?) ORDER BY a.starts_at LIMIT 500").bind(from,from,to,to,status,status).all();
+  return j({ok:true,data:rows.results||[]});
+ }
+ const b=await bodyOf(req);
+ if(b.action==="status"){
+  if(!textOk(b.id,80)||!["pending","booked","confirmed","arrived","in_progress","completed","cancelled","no_show"].includes(b.status))return fail("شناسه یا وضعیت نوبت نامعتبر است");
+  const old=await env.DB.prepare("SELECT id,status FROM clinic_appointments WHERE id=?").bind(b.id).first();if(!old)return fail("نوبت پیدا نشد",404);
+  await env.DB.prepare("UPDATE clinic_appointments SET status=? WHERE id=?").bind(b.status,b.id).run();
+  await audit(env,u,"appointment.status_changed","appointment",b.id,{from:old.status,to:b.status});
+  return j({ok:true,message:"وضعیت نوبت تغییر کرد."});
+ }
+ if(!textOk(b.customer_id,80)||!textOk(b.service_id,80)||!textOk(b.starts_at,40)||!textOk(b.ends_at,40))return fail("مشتری، خدمت و زمان شروع و پایان الزامی است");
+ const start=Date.parse(b.starts_at),end=Date.parse(b.ends_at);if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||!/[zZ]|[+-]\d{2}:?\d{2}$/.test(b.starts_at)||!/[zZ]|[+-]\d{2}:?\d{2}$/.test(b.ends_at))return fail("زمان نوبت باید تاریخ‌وساعت معتبر همراه منطقه زمانی باشد");
+ const customer=await env.DB.prepare("SELECT id FROM clinic_customers WHERE id=? AND is_active=1").bind(b.customer_id).first();
+ const service=await env.DB.prepare("SELECT id FROM clinic_services WHERE id=? AND is_active=1").bind(b.service_id).first();if(!customer||!service)return fail("مشتری یا خدمت فعال پیدا نشد",404);
+ for(const [id,type] of [[b.doctor_id,"doctor"],[b.operator_id,"operator"]])if(id){const p=await env.DB.prepare("SELECT id FROM clinic_providers WHERE id=? AND provider_type=? AND is_active=1").bind(id,type).first();if(!p)return fail("پزشک یا اپراتور انتخاب‌شده معتبر نیست",404)}
+ if(b.room_id){const room=await env.DB.prepare("SELECT id FROM clinic_rooms WHERE id=? AND is_active=1").bind(b.room_id).first();if(!room)return fail("اتاق انتخاب‌شده معتبر نیست",404)}
+ if(b.equipment_id){const eq=await env.DB.prepare("SELECT id FROM clinic_equipment WHERE id=? AND status='active'").bind(b.equipment_id).first();if(!eq)return fail("تجهیز انتخاب‌شده فعال نیست",404)}
+ const resources=[["doctor_id",b.doctor_id],["operator_id",b.operator_id],["room_id",b.room_id],["equipment_id",b.equipment_id]];
+ for(const [col,value] of
