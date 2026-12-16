@@ -1,0 +1,74 @@
+ resources){if(!value)continue;const conflict=await env.DB.prepare("SELECT id FROM clinic_appointments WHERE "+col+"=? AND status NOT IN('cancelled','no_show') AND starts_at<? AND ends_at>? LIMIT 1").bind(value,b.ends_at,b.starts_at).first();if(conflict)return fail("در این بازه زمانی برای پزشک، اپراتور، اتاق یا تجهیز انتخاب‌شده نوبت دیگری ثبت شده است.",409)}
+ const id=uuid();await env.DB.prepare("INSERT INTO clinic_appointments(id,customer_id,service_id,doctor_id,operator_id,room_id,equipment_id,starts_at,ends_at,status,source,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,b.customer_id,b.service_id,b.doctor_id||null,b.operator_id||null,b.room_id||null,b.equipment_id||null,new Date(start).toISOString(),new Date(end).toISOString(),b.status&&["pending","booked","confirmed"].includes(b.status)?b.status:"booked",textOk(b.source,40)?b.source:"in_person",textOk(b.notes,2000)?b.notes.trim():null,u.id).run();
+ await audit(env,u,"appointment.created","appointment",id,{customer_id:b.customer_id,starts_at:new Date(start).toISOString()});return j({ok:true,data:{id}},201);
+}
+async function payments(req,env,u){
+ const path=new URL(req.url).pathname;
+ if(req.method==="GET"){
+  const invoiceId=new URL(req.url).searchParams.get("invoice_id");
+  const rows=await env.DB.prepare("SELECT p.*,i.invoice_no,c.first_name||' '||c.last_name customer_name FROM clinic_payments p JOIN clinic_invoices i ON i.id=p.invoice_id JOIN clinic_customers c ON c.id=i.customer_id WHERE (? IS NULL OR p.invoice_id=?) ORDER BY p.paid_at DESC LIMIT 500").bind(invoiceId,invoiceId).all();
+  return j({ok:true,data:rows.results||[]});
+ }
+ const b=await bodyOf(req);
+ const match=path.match(/^\/api\/payments\/([^/]+)\/status$/);
+ if(match){
+  if(!["pending","paid","refunded","void"].includes(b.status))return fail("وضعیت پرداخت نامعتبر است");
+  const p=await env.DB.prepare("SELECT * FROM clinic_payments WHERE id=?").bind(decodeURIComponent(match[1])).first();if(!p)return fail("پرداخت پیدا نشد",404);
+  if(p.status===b.status)return fail("وضعیت پرداخت از قبل همین مقدار است",409);
+  if(p.status==="refunded"||p.status==="void")return fail("پرداخت نهایی‌شده قابل تغییر نیست",409);
+  if(p.status==="pending"&&b.status==="refunded")return fail("پرداخت در انتظار را نمی‌توان مسترد کرد؛ ابتدا وضعیت آن را بررسی کنید",409);
+  let changed;
+  if(p.status==="pending"&&b.status==="paid"){
+   changed=await env.DB.prepare("UPDATE clinic_payments SET status='paid' WHERE id=? AND status='pending' AND (SELECT COALESCE(SUM(amount_rial),0) FROM clinic_payments WHERE invoice_id=? AND status='paid' AND id!=?)+amount_rial<=(SELECT payable_rial FROM clinic_invoices WHERE id=?)").bind(p.id,p.invoice_id,p.id,p.invoice_id).run();
+  }else{
+   changed=await env.DB.prepare("UPDATE clinic_payments SET status=? WHERE id=? AND status=?").bind(b.status,p.id,p.status).run();
+  }
+  if((changed.meta?.changes||0)!==1)return fail("وضعیت پرداخت تغییر نکرد؛ ممکن است هم‌زمان عملیات دیگری انجام شده یا مبلغ از مانده فاکتور بیشتر باشد",409);
+  await audit(env,u,"payment.status_changed","payment",p.id,{from:p.status,to:b.status});return j({ok:true});
+ }
+ if(!textOk(b.invoice_id,80)||!intOk(b.amount_rial,1)||!["cash","pos","bank_transfer","online","installment","other"].includes(b.method)||!textOk(b.paid_at,40)||!Number.isFinite(Date.parse(b.paid_at)))return fail("اطلاعات پرداخت نامعتبر است");
+ const status=b.status==="pending"?"pending":"paid";const id=uuid();
+ const inserted=await env.DB.prepare("INSERT INTO clinic_payments(id,invoice_id,amount_rial,method,paid_at,reference,status,received_by) SELECT ?,id,?,?,?,?,?,? FROM clinic_invoices WHERE id=? AND (?='pending' OR COALESCE((SELECT SUM(amount_rial) FROM clinic_payments WHERE invoice_id=? AND status='paid'),0)+?<=payable_rial)").bind(id,b.amount_rial,b.method,new Date(Date.parse(b.paid_at)).toISOString(),textOk(b.reference,200)?b.reference.trim():null,status,u.id,b.invoice_id,status,b.invoice_id,b.amount_rial).run();
+ if((inserted.meta?.changes||0)!==1)return fail("فاکتور پیدا نشد یا مبلغ پرداخت از مانده فاکتور بیشتر است",409);
+ await audit(env,u,"payment.created","payment",id,{invoice_id:b.invoice_id,amount_rial:b.amount_rial,status});return j({ok:true,data:{id}},201);
+}
+
+async function expense(req,env,u){if(req.method==="GET")return j({ok:true,data:await (await env.DB.prepare("SELECT id,title,amount_rial,expense_date,description,created_by,created_at,is_active FROM clinic_expenses WHERE is_active=1 ORDER BY expense_date DESC").all()).results||[]});const b=await bodyOf(req);if(!textOk(b.title,200)||!intOk(b.amount_rial,1)||!dateOk(b.expense_date))return fail("عنوان، مبلغ و تاریخ هزینه الزامی است");const id=uuid();await env.DB.prepare("INSERT INTO clinic_expenses(id,title,amount_rial,expense_date,description,created_by) VALUES(?,?,?,?,?,?)").bind(id,b.title.trim(),b.amount_rial,b.expense_date,b.description||null,u.id).run();await audit(env,u,"expense.created","expense",id);return j({ok:true,data:{id}},201)}
+async function dashboard(url,env){const from=url.searchParams.get("from"),to=url.searchParams.get("to");if(from&&!dateOk(from)||to&&!dateOk(to)||from&&to&&from>to)return fail("بازه تاریخ نامعتبر است");const a=await env.DB.prepare("SELECT COALESCE(SUM(payable_rial),0) revenue,(SELECT COALESCE(SUM(amount_rial),0) FROM clinic_expenses WHERE is_active=1 AND (? IS NULL OR expense_date>=?) AND (? IS NULL OR expense_date<=?)) expenses,(SELECT COALESCE(SUM(doctor_commission_rial),0) FROM clinic_invoice_items it JOIN clinic_invoices i ON i.id=it.invoice_id WHERE (? IS NULL OR i.invoice_date>=?) AND (? IS NULL OR i.invoice_date<=?)) doctor_commission,(SELECT COALESCE(SUM(operator_commission_rial),0) FROM clinic_invoice_items it JOIN clinic_invoices i ON i.id=it.invoice_id WHERE (? IS NULL OR i.invoice_date>=?) AND (? IS NULL OR i.invoice_date<=?)) operator_commission,(SELECT COUNT(*) FROM clinic_customers WHERE is_active=1 AND (? IS NULL OR substr(created_at,1,10)>=?) AND (? IS NULL OR substr(created_at,1,10)<=?)) customers,(SELECT COUNT(*) FROM clinic_invoice_items it JOIN clinic_invoices i ON i.id=it.invoice_id WHERE (? IS NULL OR i.invoice_date>=?) AND (? IS NULL OR i.invoice_date<=?)) services,(SELECT COUNT(*) FROM clinic_invoices WHERE (? IS NULL OR invoice_date>=?) AND (? IS NULL OR invoice_date<=?)) invoices FROM clinic_invoices WHERE (? IS NULL OR invoice_date>=?) AND (? IS NULL OR invoice_date<=?)").bind(from,from,to,to,from,from,to,to,from,from,to,to,from,from,to,to,from,from,to,to,from,from,to,to,from,from,to,to).first();return j({ok:true,data:{...a,net_profit_rial:a.revenue-a.expenses}})}
+async function reportCommission(url,env,type){const from=url.searchParams.get("from"),to=url.searchParams.get("to");const col=type==="doctor"?"doctor":"operator";return env.DB.prepare("SELECT "+col+"_id provider_id,"+col+"_name_snapshot provider_name,SUM("+col+"_commission_rial) commission_rial,COUNT(*) service_count FROM clinic_invoice_items it JOIN clinic_invoices i ON i.id=it.invoice_id WHERE "+col+"_id IS NOT NULL AND (? IS NULL OR i.invoice_date>=?) AND (? IS NULL OR i.invoice_date<=?) GROUP BY "+col+"_id,"+col+"_name_snapshot ORDER BY commission_rial DESC").bind(from,from,to,to).all().then(x=>j({ok:true,data:x.results}))}
+export default {async scheduled(controller,env){try{const d=new Date(controller.scheduledTime||Date.now());const day=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Tehran",weekday:"short"}).format(d);await telegramScheduledReport(env,"daily");if(day==="Sat")await telegramScheduledReport(env,"weekly")}catch(e){console.error("Scheduled Telegram report failed",e)}},async fetch(req,env){const url=new URL(req.url);if(url.pathname==="/api/health")return j({ok:true,application:"White Rose Clinic",version:APP_VERSION,database:!!env.DB});if(req.method==="GET"&&url.pathname==="/request")return new Response(PUBLIC_REQUEST_HTML,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-frame-options":"DENY","referrer-policy":"strict-origin-when-cross-origin"}});if(req.method==="GET"&&["/","/index.html"].includes(url.pathname))return new Response(HTML,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-frame-options":"DENY","referrer-policy":"strict-origin-when-cross-origin"}});
+if(req.method==="GET"&&url.pathname==="/manifest.webmanifest")return new Response(MANIFEST,{headers:{"content-type":"application/manifest+json; charset=utf-8","cache-control":"public, max-age=3600"}});
+if(req.method==="GET"&&url.pathname==="/sw.js")return new Response(SERVICE_WORKER,{headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/"}});
+if(req.method==="GET"&&url.pathname==="/icon.svg")return new Response(ICON,{headers:{"content-type":"image/svg+xml","cache-control":"public, max-age=86400"}});
+if(!url.pathname.startsWith("/api/"))return fail("مسیر پیدا نشد",404);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type,authorization"}});if(!["GET","POST"].includes(req.method))return fail("روش درخواست پشتیبانی نمی‌شود",405);try{
+if(url.pathname==="/api/public/options"&&req.method==="GET")return await publicAppointmentOptions(env);
+if(url.pathname==="/api/public/appointment-requests"&&req.method==="POST")return await publicAppointmentRequest(req,env);
+if(url.pathname==="/api/setup"&&req.method==="POST")return await setup(req,env);
+if(url.pathname==="/api/telegram/webhook"&&req.method==="POST")return await telegramWebhook(req,env);
+if(url.pathname==="/api/auth/login"&&req.method==="POST")return await login(req,env);
+const perm=permissionFor(url.pathname,req.method);
+const gate=await need(req,env,perm);if(gate.response)return gate.response;const u=gate.user;
+if(url.pathname==="/api/auth/logout"){await env.DB.prepare("DELETE FROM clinic_sessions WHERE id_hash=?").bind(u.id_hash).run();return j({ok:true})}
+if(url.pathname==="/api/auth/password"&&req.method==="POST")return await passwordChange(req,env,u);
+if(url.pathname==="/api/customers")return await customers(req,env,u);
+if(url.pathname==="/api/services")return await services(req,env,u);
+if(url.pathname==="/api/doctors")return await providers(req,env,u,"doctor");
+if(url.pathname==="/api/operators")return await providers(req,env,u,"operator");
+if(url.pathname==="/api/commission-rates")return await rate(req,env,u);
+if(url.pathname==="/api/invoices")return await invoice(req,env,u);
+if(url.pathname.startsWith("/api/invoices/")&&req.method==="GET")return await invoiceDetail(req,env);
+if(url.pathname==="/api/admin/appointment-requests")return await adminAppointmentRequests(req,env,u);
+if(url.pathname==="/api/admin/users")return await adminUsers(req,env,u);
+if(url.pathname==="/api/admin/settings")return await adminSettings(req,env,u);
+if(url.pathname==="/api/admin/telegram/schedule")return await telegramScheduleSettings(req,env,u);
+if(url.pathname==="/api/admin/telegram/status"&&req.method==="GET")return await telegramStatus(req,env);
+if(url.pathname==="/api/admin/telegram/test"&&req.method==="POST")return await telegramTestMessage(req,env,u);
+if(url.pathname==="/api/admin/telegram/setup"&&req.method==="POST")return await telegramSetup(req,env,u);
+if(url.pathname==="/api/admin/telegram/send-report"&&req.method==="POST")return await telegramSendManagerReport(req,env,u);
+if(url.pathname==="/api/admin/discount-requests")return await discountRequests(req,env,u);
+if(url.pathname==="/api/admin/data")return await adminData(req,env,u);
+if(url.pathname==="/api/admin/backup"&&req.method==="GET")return await adminBackup(env,u);
+if(url.pathname==="/api/admin/backup/validate"&&req.method==="POST")return await adminBackupValidate(req,env,u);
+if(url.pathname==="/api/admin/finance/audit"&&req.method==="GET")return await financeAudit(env,u);
+if(url.pathname==="/api/expenses")return await expense(req,env,u);
+if
