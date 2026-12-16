@@ -1,5 +1,10 @@
 # White Rose Clinic — Changelog
 
+## 2.4.6 — 2026-12-16
+- Added a live upcoming-appointments section to the first dashboard page, including upcoming and today's counts, next appointment time, and the next eight reservations with customer, service, doctor, Jalali date, time and status.
+- Added direct navigation to the full appointments panel and a dedicated refresh action.
+- Uses existing appointment records and API; no database schema or records were changed.
+
 ## 2.4.5 — 2026-12-16
 - Added JSON backup selection and read-only compatibility validation before any restore.
 - Added preview of table/column compatibility and record counts; validation does not modify database data.

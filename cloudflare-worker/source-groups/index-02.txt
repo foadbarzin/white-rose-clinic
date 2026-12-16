@@ -1,4 +1,50 @@
-OKEN تنظیم نشده است",503);
+ial) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(uuid(),id,i+1,x.s.id,x.s.name,x.doctor?.id||null,x.doctor?(x.doctor.first_name+" "+x.doctor.last_name):null,x.operator?.id||null,x.operator?(x.operator.first_name+" "+x.operator.last_name):null,x.quantity,x.s.price_rial,b.items[i].row_discount_bp??0,x.rg,x.rd,shares[i],net,x.dbp,dc,x.obp,oc))});
+statements.push(env.DB.prepare("INSERT INTO clinic_sync_receipts(idempotency_key,entity_type,entity_id) VALUES(?,?,?)").bind(b.idempotency_key,"invoice",id));statements.push(env.DB.prepare("INSERT INTO clinic_audit_log(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(uuid(),u.id,"invoice.created","invoice",id,JSON.stringify({invoice_no:no,payable_rial:payable})));
+await env.DB.batch(statements);
+try{await sendInvoiceTelegram(env,{telegram_chat_id:b.telegram_chat_id,invoice_no:no,payable_rial:payable,invoice_date:b.invoice_date,customer_name:(await env.DB.prepare("SELECT first_name||' '||last_name n FROM clinic_customers WHERE id=?").bind(b.customer_id).first())?.n||""})}catch(e){console.error("Telegram notification failed",e)}
+return j({ok:true,data:{id,invoice_no:no,gross_rial:gross,row_discount_rial:rowDiscount,invoice_discount_rial:b.invoice_discount_rial,payable_rial:payable}},201)}
+async function adminUsers(req,env,u){
+if(req.method==="GET"){const rows=await env.DB.prepare("SELECT id,username,display_name,role,permissions_json,is_active,must_change_password,created_at FROM clinic_users ORDER BY created_at").all();return j({ok:true,data:(rows.results||[]).map(x=>({...x,permissions:safeObject(x.permissions_json)}))})}
+if(req.method==="POST"){const b=await bodyOf(req);if(!textOk(b.username,80)||!/^[a-zA-Z0-9._-]+$/.test(b.username)||!textOk(b.display_name,120)||!textOk(b.password,200)||b.password.length<12||!["admin","staff"].includes(b.role))return fail("اطلاعات کاربر نامعتبر است؛ رمز اولیه باید حداقل ۱۲ نویسه داشته باشد");const allowedKeys=["customers.read","customers.write","services.read","services.write","doctors.read","doctors.write","operators.read","operators.write","commissions.read","commissions.write","invoices.read","invoices.write","expenses.read","expenses.write","appointments.read","appointments.write","payments.read","payments.write","financial.reports"];const p={};for(const k of allowedKeys)p[k]=b.permissions?.[k]===true;const salt=token(),id=uuid(),password_hash=await hashPassword(b.password,salt);try{await env.DB.prepare("INSERT INTO clinic_users(id,username,password_hash,password_salt,display_name,role,permissions_json,must_change_password) VALUES(?,?,?,?,?,?,?,1)").bind(id,b.username.trim(),password_hash,salt,b.display_name.trim(),b.role,JSON.stringify(p)).run();await audit(env,u,"user.created","user",id,{username:b.username,role:b.role});return j({ok:true,data:{id}},201)}catch{return fail("نام کاربری تکراری است یا ثبت کاربر ناموفق بود",409)}}
+return fail("روش درخواست پشتیبانی نمی‌شود",405)
+}
+async function sendInvoiceTelegram(env,data){
+ if(!env.TELEGRAM_BOT_TOKEN)return;
+ const recipient=String(data.telegram_chat_id||"").trim()||((await env.DB.prepare("SELECT value FROM clinic_settings WHERE key='telegram_chat_id'").first())?.value||"");
+ if(!recipient)return;
+ const message="🌹 کلینیک رز سفید\nفاکتور جدید: "+data.invoice_no+"\nمشتری: "+data.customer_name+"\nتاریخ: "+data.invoice_date+"\nمبلغ: "+Number(data.payable_rial).toLocaleString("en-US")+" ریال";
+ const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:recipient,text:message})});
+ if(!response.ok)throw Error("Telegram HTTP "+response.status);
+}
+
+const TELEGRAM_MANAGER="foadbarzin";
+async function telegramApi(env,method,payload){
+ if(!env.TELEGRAM_BOT_TOKEN)throw Error("توکن امن ربات در Cloudflare تنظیم نشده است");
+ const r=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+ const data=await r.json().catch(()=>({ok:false,description:"Invalid Telegram response"}));
+ if(!r.ok||!data.ok)throw Error("Telegram API: "+(data.description||r.status));
+ return data.result;
+}
+async function telegramSetup(req,env,u){
+ if(!env.TELEGRAM_BOT_TOKEN)return fail("Secret با نام TELEGRAM_BOT_TOKEN تنظیم نشده است",503);
+ try{
+  const row=await env.DB.prepare("SELECT value FROM clinic_settings WHERE key='telegram_webhook_secret'").first();
+  const secret=row?.value;if(!secret)return fail("کلید امن وب‌هوک موجود نیست؛ تنظیمات قبلی حفظ شده و نیاز به بررسی مدیر دارد.",409);
+  const webhook=new URL("/api/telegram/webhook",new URL(req.url).origin).toString();
+  await telegramApi(env,"setWebhook",{url:webhook,secret_token:secret,allowed_updates:["message"],drop_pending_updates:false});
+  await audit(env,u,"telegram.webhook_configured","setting","telegram_webhook",{manager_username:TELEGRAM_MANAGER});
+  return j({ok:true,message:"درخواست تنظیم وب‌هوک برای @WhiteRoseClinicBot ثبت شد. برای تأیید نهایی، گزینه بررسی وضعیت واقعی را اجرا کنید.",data:{webhook_configured:true,manager_username:TELEGRAM_MANAGER}})
+ }catch(e){return fail("تنظیم وب‌هوک ناموفق بود: "+String(e.message||e).slice(0,180),502)}
+}
+async function telegramStatus(req,env){
+ if(!env.TELEGRAM_BOT_TOKEN)return fail("Secret با نام TELEGRAM_BOT_TOKEN تنظیم نشده است",503);
+ try{const [bot,hook,chat]=await Promise.all([telegramApi(env,"getMe",{}),telegramApi(env,"getWebhookInfo",{}),env.DB.prepare("SELECT value FROM clinic_settings WHERE key='telegram_chat_id'").first()]);
+ let valid=false,chatError=null;if(chat?.value){try{const info=await telegramApi(env,"getChat",{chat_id:chat.value});valid=String(info.username||"").toLowerCase()===TELEGRAM_MANAGER.toLowerCase()}catch(e){chatError=String(e.message||e).slice(0,160)}}
+ const expected=new URL("/api/telegram/webhook",new URL(req.url).origin).toString();return j({ok:true,data:{bot_username:bot.username||null,bot_identity_valid:String(bot.username||"").toLowerCase()==="whiteroseclinicbot",webhook_configured:!!hook.url,webhook_url_matches:hook.url===expected,pending_update_count:hook.pending_update_count||0,last_error_message:hook.last_error_message||null,chat_linked:!!chat?.value,manager_chat_valid:valid,chat_error:chatError}})
+ }catch(e){return fail("بررسی تلگرام ناموفق بود: "+String(e.message||e).slice(0,200),502)}
+}
+async function telegramTestMessage(req,env,u){
+ if(!env.TELEGRAM_BOT_TOKEN)return fail("Secret با نام TELEGRAM_BOT_TOKEN تنظیم نشده است",503);
  const chat=(await env.DB.prepare("SELECT value FROM clinic_settings WHERE key='telegram_chat_id'").first())?.value;if(!chat)return fail("Chat ID مدیر ثبت نشده است؛ مدیر باید ابتدا ربات را Start کند.",409);
  try{const info=await telegramApi(env,"getChat",{chat_id:chat});
  const sent=await telegramApi(env,"sendMessage",{chat_id:chat,text:"🌹 پیام آزمایشی کلینیک رز سفید\nاتصال ربات و ارسال پیام آزمایشی تأیید شد."});await audit(env,u,"telegram.test_message_sent","telegram",null,{message_id:sent.message_id,recipient:chat});return j({ok:true,message:"پیام آزمایشی با موفقیت به مقصد تنظیم‌شده ارسال شد."})
