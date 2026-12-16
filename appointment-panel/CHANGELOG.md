@@ -1,5 +1,11 @@
 # Appointment Request Panel — Changelog
 
+## 1.0.2 — 2026-12-16
+- Added a visible copyright footer: © 2026 White Rose Clinic.
+- Added “توسعه‌یافته توسط FoBa” with a link to the official FoBa Telegram profile.
+- Kept the footer inside the page content, below the request form, with visible spacing and contrast.
+- Updated the independent panel version to 1.0.2.
+
 ## 1.0.1 — 2026-12-16
 - Moved the independent panel version badge into the visible page header.
 - Reorganized the form into three clearly numbered sections: visitor details, requested service and time, and additional notes.
