@@ -16,9 +16,9 @@ async function joinGroups(prefix, count, output) {
 const assets = await joinGroups("assets", 7, "assets.js");
 const index = await joinGroups("index", 2, "index.js");
 if (assets.length !== 299418) throw new Error(`Unexpected assets.js length: ${assets.length}`);
-if (index.length !== 89512) throw new Error(`Unexpected index.js length: ${index.length}`);
+if (index.length !== 90133) throw new Error(`Unexpected index.js length: ${index.length}`);
 if (!index.includes('APP_VERSION="2.4.5"')) throw new Error("Worker version mismatch");
 if (!assets.includes("نسخه فعال</span><strong>۲.۴.۵</strong>")) throw new Error("UI version label mismatch");
-if (!index.includes("نسخه مستقل پنل نوبت") || !index.includes("۱.۰.۴")) throw new Error("Appointment panel version mismatch");
+if (!index.includes("نسخه مستقل پنل نوبت") || !index.includes("۱.۰.۵")) throw new Error("Appointment panel version mismatch");
 if (!index.includes("توسعه‌یافته توسط") || !index.includes("https://t.me/FoadBarzin")) throw new Error("Appointment panel copyright missing");
 console.log("Verified Worker source 2.4.5 + appointment panel 1.0.3", { indexBytes: Buffer.byteLength(index), assetsBytes: Buffer.byteLength(assets) });
